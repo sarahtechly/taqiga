@@ -6,6 +6,20 @@ Live: **https://taqiga-sandy.vercel.app**
 
 Built for the KYFO × Lovable "AI for Good" hackathon, December 2026.
 
+## Screenshots
+
+Live site: https://taqiga-sandy.vercel.app
+
+| | |
+|---|---|
+| ![Home page](docs/screenshots/1-home-desktop.png) | ![Step 1: tap what you have](docs/screenshots/2-pick-items-desktop.png) |
+| **Home.** A live animated experiment and two ways to start: a photo, or picking by hand. | **Step 1.** Tap what you have. |
+| ![Step 2: experiments grouped](docs/screenshots/3-experiments-grouped-desktop.png) | ![A guided step](docs/screenshots/4-step-by-step-desktop.png) |
+| **Step 2.** Experiments re-sort on every tap: ready now, one thing missing, the rest. | **Step by step.** One action per screen, each with its own animated drawing. |
+| ![What happened and why](docs/screenshots/5-why-it-works-desktop.png) | ![Home in Kurdish on a phone](docs/screenshots/6-home-phone-kurdish.png) |
+| **Find out why.** Explained at three levels: simple, more, advanced. | **Sorani Kurdish, right to left, on a phone.** |
+| ![Experiments in Kurdish on a phone](docs/screenshots/7-experiments-phone-kurdish.png) | ![A step in Kurdish on a phone](docs/screenshots/8-step-phone-kurdish.png) |
+
 ## Why
 
 Around 80% of schools in the Kurdistan Region lack labs and basic facilities. In one survey, 81% of teachers said their school has no science lab at all. So science becomes something to memorise for exams. Taqiga (Kurdish for "lab") turns any kitchen into one.

@@ -4,7 +4,7 @@ import { normalizeKu } from "../js/ku-normalize.js";
 
 const GLOSSARY = {
   "Taqiga": "تاقیگە",
-  "Kew": "کەو",
+  "Zana": "زانا",
   "experiment": "تاقیکردنەوە",
   "vinegar": "سرکە",
   "baking soda": "جۆش",

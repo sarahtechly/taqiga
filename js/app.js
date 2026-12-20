@@ -12,11 +12,10 @@ const save = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } cat
 
 /* ------------------------------------------------------------------ state */
 const state = {
-  grade: load("taqiga_grade", 6),
   have: new Set(load("taqiga_have", [])),
   seen: new Set(),
   photo: null, photoStatus: "idle", photoResult: null,
-  topic: "all", libGrade: 0,
+  topic: "all", filter: "all",
   guesses: load("taqiga_guesses", {}),
   done: load("taqiga_done", []),
   ai: (() => { try { return JSON.parse(sessionStorage.getItem("taqiga_ai")) || {}; } catch { return {}; } })(),
@@ -30,155 +29,312 @@ const getExp = (id) => libById[id] || state.ai[id]?.exp;
 const X = (e, k, en, v) => tr(`exp.${e.id}.${k}`, en, v);
 const itemName = (id) => tr(`item.${id}`, itemById[id]?.en || id);
 const topicName = (id) => tr(`topic.${id}`, topicById[id]?.en || "");
-const level = (g) => (g <= 6 ? "simple" : g <= 9 ? "mid" : "deep");
-const needsAdult = (e) => e.adult || state.grade <= 6;
+const needsAdult = (e) => !!e.adult;
 
-function metaLine(e) {
-  const bits = [t("meta.min", { n: e.minutes })];
-  if (e.wait) bits[0] += " " + t("meta.wait", { t: X(e, "wait", e.wait) });
-  bits.push(t("meta.grades", { a: e.grades[0], b: e.grades[1] }));
+function metaLine(e, grades) {
+  const bits = [topicName(e.topic), t("meta.min", { n: e.minutes })];
+  if (e.wait) bits[1] += " " + t("meta.wait", { t: X(e, "wait", e.wait) });
+  if (grades) bits.push(t("meta.grades", { a: e.grades[0], b: e.grades[1] }));
   bits.push(t(`mess.${e.mess ?? 1}`));
-  return bits.map(esc).join(" · ");
+  return bits.filter(Boolean).map(esc).join(" · ");
 }
 const coverOf = (e) => (e.steps[e.cover ?? e.steps.length - 1] || e.steps[e.steps.length - 1]).s;
 
+/* ------------------------------------------------------------------ motion (GSAP, optional) */
+const RM = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
+let plugged = false;
+function motion() {
+  const g = window.gsap; if (!g) return null;
+  if (!plugged) { try { g.registerPlugin(...[window.Flip, window.DrawSVGPlugin].filter(Boolean)); } catch {} plugged = true; }
+  return RM() ? null : g;
+}
+function zanaLife(root = document) {
+  const g = motion(); if (!g) return;
+  $$(".zana", root).forEach((z) => {
+    if (z._life) return; z._life = true;
+    g.to($(".z-body", z), { scaleY: 1.03, transformOrigin: "50% 100%", duration: 1.5, yoyo: true, repeat: -1, ease: "sine.inOut" });
+    const blink = () => { if (!z.isConnected) return; g.to($(".z-eye", z), { scaleY: 0.1, transformOrigin: "50% 50%", duration: 0.07, yoyo: true, repeat: 1 }); setTimeout(blink, 1800 + Math.random() * 3400); };
+    const look = () => { if (!z.isConnected) return; g.to($(".z-head", z), { rotation: g.utils.random([-9, -4, 0, 5]), transformOrigin: "45% 90%", duration: 0.45, ease: "back.out(2)" }); setTimeout(look, 2200 + Math.random() * 3000); };
+    setTimeout(blink, 900 + Math.random() * 1500); setTimeout(look, 1600 + Math.random() * 2000);
+  });
+}
+function zanaHop(z) {
+  const g = motion(); if (!g || !z) return;
+  g.timeline().to(z, { y: -18, duration: 0.18, ease: "power2.out" }).to(z, { y: 0, duration: 0.5, ease: "bounce.out" });
+  g.fromTo($(".z-wing", z), { rotation: 0 }, { rotation: -28, transformOrigin: "15% 50%", duration: 0.09, yoyo: true, repeat: 5 });
+}
+function reveal(root = document) {
+  const g = motion(); const els = $$("[data-reveal]", root); if (!g || !els.length) return;
+  g.set(els, { opacity: 0, y: 28 });
+  const io = new IntersectionObserver((ens) => ens.forEach((en) => {
+    if (!en.isIntersecting) return; io.unobserve(en.target);
+    g.to(en.target, { opacity: 1, y: 0, duration: 0.6, ease: "power3.out", delay: (+en.target.dataset.reveal || 0) * 0.12 });
+  }), { rootMargin: "0px 0px -8% 0px" });
+  els.forEach((el) => io.observe(el)); cleanup.push(() => io.disconnect());
+}
+let toastTimer;
+function toast(html, href) {
+  const el = $("#toast"); if (!el) return;
+  el.innerHTML = `<a href="${href || "#/"}" class="toast-in">${kew("kew-xs")}<span>${html}</span></a>`;
+  el.classList.add("show"); clearTimeout(toastTimer);
+  const g = motion(); if (g) { g.fromTo(el.firstChild, { y: 40, opacity: 0, scale: 0.9 }, { y: 0, opacity: 1, scale: 1, duration: 0.45, ease: "back.out(2)" }); zanaLife(el); }
+  toastTimer = setTimeout(() => el.classList.remove("show"), 3600);
+}
+
 /* ------------------------------------------------------------------ matching */
-function matches() {
-  const ready = [], almost = [];
-  for (const e of LIBRARY) {
-    if (state.grade < e.grades[0] || state.grade > e.grades[1]) continue;
-    const req = [...new Set(e.needs.map((n) => n.id))].filter((id) => !BASICS.includes(id));
-    const missing = req.filter((id) => !state.have.has(id));
-    const used = req.length - missing.length;
-    if (req.length && !used) continue;
-    if (!missing.length) ready.push({ e, used });
-    else if (missing.length === 1) almost.push({ e, used, missing });
-  }
-  ready.sort((a, b) => b.used - a.used);
-  almost.sort((a, b) => b.used - a.used);
-  return { ready, almost };
+const RANK = { ready: 0, almost: 1, some: 2, none: 3 };
+function statusOf(e) {
+  const req = [...new Set(e.needs.map((n) => n.id))].filter((id) => itemById[id] && !BASICS.includes(id));
+  const have = req.filter((id) => state.have.has(id));
+  const missing = req.filter((id) => !state.have.has(id));
+  let st = "none";
+  if (!missing.length) st = "ready";
+  else if (missing.length === 1 && have.length) st = "almost";
+  else if (have.length) st = "some";
+  return { e, req, have, missing, st };
+}
+function ranked(list_ = LIBRARY) {
+  const all = list_.map((e, i) => ({ ...statusOf(e), i }));
+  if (!state.have.size) return all;
+  return all.sort((a, b) => RANK[a.st] - RANK[b.st] || b.have.length - a.have.length || a.i - b.i);
+}
+function pillText(s) {
+  if (s.st === "ready") return t("st.ready");
+  if (s.st === "almost") return t("st.almost");
+  if (s.st === "some") return t("st.some", { h: s.have.length, m: s.req.length });
+  return "";
 }
 
 /* ------------------------------------------------------------------ pieces */
-function card(e, extra = "") {
-  return `<a class="card" href="#/x/${esc(e.id)}">
-    <div class="card-art">${scene(coverOf(e), { still: true, label: X(e, "title", e.title) })}</div>
-    <div class="card-body">
-      <p class="eyebrow">${esc(topicName(e.topic))}</p>
+function needsRow(s) {
+  if (!s.req.length) return `<p class="needs-basic">${t("st.basic")}</p>`;
+  return `<ul class="needs">${s.req.map((id) => `<li data-id="${id}" class="${state.have.has(id) ? "have" : "miss"}" title="${esc(itemName(id))}">${icon(id, "ic-s")}<span class="sr">${esc(itemName(id))}</span></li>`).join("")}</ul>`;
+}
+function card(e, s = statusOf(e)) {
+  return `<a class="xcard st-${s.st}" data-st="${s.st}" href="#/x/${esc(e.id)}" data-id="${esc(e.id)}">
+    <span class="pill">${pillText(s)}</span>
+    <span class="card-art">${scene(coverOf(e), { still: true, label: X(e, "title", e.title) })}</span>
+    <span class="card-body">
       <h3>${esc(X(e, "title", e.title))}</h3>
-      <p class="card-hook">${esc(X(e, "hook", e.hook))}</p>
-      <p class="card-meta">${metaLine(e)}</p>${extra}
-    </div></a>`;
+      <span class="card-hook">${esc(X(e, "hook", e.hook))}</span>
+      ${needsRow(s)}
+      <span class="card-meta">${metaLine(e)}</span>
+    </span></a>`;
+}
+function playOnHover(root) {
+  root.addEventListener("pointerover", (ev) => { const c = ev.target.closest(".xcard"); if (c) $(".sc", c)?.classList.remove("still"); });
+  root.addEventListener("pointerout", (ev) => { const c = ev.target.closest(".xcard"); if (c && !c.contains(ev.relatedTarget)) $(".sc", c)?.classList.add("still"); });
 }
 function tile(it) {
   const on = state.have.has(it.id);
-  return `<button type="button" class="tile${state.seen.has(it.id) ? " seen" : ""}" aria-pressed="${on}" data-item="${it.id}">${icon(it.id)}<span>${esc(itemName(it.id))}</span></button>`;
+  return `<button type="button" class="tile${state.seen.has(it.id) ? " seen" : ""}" aria-pressed="${on}" data-item="${it.id}" data-name="${esc((itemName(it.id) + " " + it.en + " " + it.id).toLowerCase())}">${icon(it.id)}<span>${esc(itemName(it.id))}</span></button>`;
 }
 function libraryHTML(asPage) {
-  const list_ = LIBRARY.filter((e) => (state.topic === "all" || e.topic === state.topic) && (!state.libGrade || (state.libGrade >= e.grades[0] && state.libGrade <= e.grades[1])));
+  const list_ = LIBRARY.filter((e) => state.topic === "all" || e.topic === state.topic);
   const H = asPage ? "h1" : "h2";
-  return `<div class="sec-head"><${H} id="lib-h">${t("lib.title")}</${H}><p class="lead">${t("lib.lead")}</p></div>
-    <div class="filters">
-      <div class="chips" role="group" aria-label="${esc(t("lib.all"))}">
-        <button type="button" class="chip" data-topic="all" aria-pressed="${state.topic === "all"}">${t("lib.all")}</button>
-        ${TOPICS.map((tp) => `<button type="button" class="chip" data-topic="${tp.id}" aria-pressed="${state.topic === tp.id}">${esc(topicName(tp.id))}</button>`).join("")}
-      </div>
-      <label class="sel">${t("home.grade")}
-        <select id="libGrade"><option value="0">–</option>${[4, 5, 6, 7, 8, 9, 10, 11, 12].map((g) => `<option value="${g}"${state.libGrade === g ? " selected" : ""}>${num(g)}</option>`).join("")}</select>
-      </label>
+  return `<div class="sec-head"><${H} id="main-h">${t("lib.title")}</${H}><p class="lead">${t("lib.lead")}</p></div>
+    <div class="chips" role="group" aria-label="${esc(t("lib.all"))}">
+      <button type="button" class="chip" data-topic="all" aria-pressed="${state.topic === "all"}">${t("lib.all")}</button>
+      ${TOPICS.filter((tp) => LIBRARY.some((e) => e.topic === tp.id)).map((tp) => `<button type="button" class="chip" data-topic="${tp.id}" aria-pressed="${state.topic === tp.id}">${esc(topicName(tp.id))}</button>`).join("")}
     </div>
     <p class="count-line">${t("lib.count", { n: list_.length })}</p>
-    ${list_.length ? `<div class="grid">${list_.map((e) => card(e)).join("")}</div>` : `<p class="empty">${t("lib.empty")}</p>`}`;
+    ${list_.length ? `<div class="grid">${ranked(list_).map((s) => card(s.e, s)).join("")}</div>` : `<p class="empty">${t("lib.empty")}</p>`}`;
 }
 function bindLibrary(root, asPage) {
-  const rerender = () => { root.innerHTML = libraryHTML(asPage); bindLibrary(root, asPage); };
-  $$(".chip", root).forEach((b) => b.addEventListener("click", () => { state.topic = b.dataset.topic; rerender(); }));
-  $("#libGrade", root)?.addEventListener("change", (ev) => { state.libGrade = +ev.target.value; rerender(); });
+  playOnHover(root);
+  $$(".chip", root).forEach((b) => b.addEventListener("click", () => {
+    state.topic = b.dataset.topic; root.innerHTML = libraryHTML(asPage); bindLibrary(root, asPage);
+    motion()?.from($$(".xcard", root), { opacity: 0, y: 16, duration: 0.35, stagger: 0.03 });
+  }));
 }
 
-/* ------------------------------------------------------------------ views */
+/* ------------------------------------------------------------------ home */
+const FEATURED = [["balloon-gas", 3], ["floating-egg", 5], ["cabbage-colours", 6], ["walking-water", 3]];
 function viewHome() {
-  const groups = ["kitchen", "house"];
+  const f = FEATURED[0];
   const html = `
-  <section class="start">
-    <div class="wrap start-in">
-      <div class="start-copy">
+  <section class="hero">
+    <div class="wrap hero-in">
+      <div class="hero-copy">
         <h1 id="main-h">${t("home.title")}</h1>
+        <svg class="squiggle" viewBox="0 0 300 18" preserveAspectRatio="none" aria-hidden="true"><path d="M4 12C40 3 70 17 110 9s70-7 110 1 60 2 76-5"/></svg>
         <p class="lead">${t("home.lead")}</p>
-        <div class="grade">
-          <span class="label">${t("home.grade")}</span>
-          <div class="grade-row" role="radiogroup" aria-label="${esc(t("home.grade"))}">
-            ${[4, 5, 6, 7, 8, 9, 10, 11, 12].map((g) => `<button type="button" role="radio" aria-checked="${state.grade === g}" data-grade="${g}">${num(g)}</button>`).join("")}
-          </div>
+        <div class="hero-actions">
+          <label class="btn primary big">${camIcon()}<span>${t("home.cta.photo")}</span><input class="photoIn" type="file" accept="image/*" capture="environment" hidden></label>
+          <button type="button" class="btn big" id="pickBtn">${t("home.cta.pick")}<span class="arr-down" aria-hidden="true"></span></button>
         </div>
+        <ul class="facts">
+          <li>${t("home.fact1", { n: LIBRARY.length })}</li><li>${t("home.fact2")}</li><li>${t("home.fact3")}</li>
+        </ul>
       </div>
-      <div class="start-kew" aria-hidden="true">${kew()}<p class="bubble">${t("kew.hi")}</p></div>
+      <div class="hero-art">
+        <a class="stage" id="stage" href="#/x/${f[0]}">${stageHTML(0)}</a>
+        <div class="hero-zana">${kew()}<p class="bubble">${t("zana.hi")}</p></div>
+      </div>
     </div>
   </section>
-  <section class="picker">
+  <section class="lab" id="lab">
+    <div class="wrap lab-in">
+      <aside class="pantry" aria-labelledby="lab-h">
+        <div class="pantry-head"><h2 id="lab-h">${t("lab.title")}</h2><span class="picked" id="picked"></span></div>
+        <p class="hint">${t("lab.lead")}</p>
+        <div class="pantry-tools">
+          <label class="btn photo-btn">${camIcon()}<span>${t("home.photo")}</span><input class="photoIn" type="file" accept="image/*" capture="environment" hidden></label>
+          <input type="search" id="find" class="find" placeholder="${esc(t("lab.find"))}" aria-label="${esc(t("lab.find"))}" autocomplete="off">
+        </div>
+        <div id="photoPanel" aria-live="polite">${photoPanel()}</div>
+        ${["kitchen", "house"].map((g) => `<div class="tgroup"><h3 class="group-h">${t("group." + g)}</h3><div class="tiles">${ITEMS.filter((i) => i.group === g).map(tile).join("")}</div></div>`).join("")}
+        <p class="hint" id="nofind" hidden>${t("lab.nofind")}</p>
+        <div class="pantry-foot"><button type="button" class="link-btn" id="clearAll">${t("home.clear")}</button></div>
+      </aside>
+      <section class="board" id="board" aria-labelledby="res-h">
+        <div class="board-head">
+          <h2 id="res-h">${t("res.title")}</h2>
+          <p class="res-count" id="resCount" aria-live="polite"></p>
+          <div class="chips" id="resFilters" role="group">${["all", "ready", "almost"].map((k) => `<button type="button" class="chip" data-f="${k}" aria-pressed="${state.filter === k}">${t("res.f." + k)} <b></b></button>`).join("")}</div>
+        </div>
+        <div class="grid xgrid" id="xgrid">${ranked().map((s) => card(s.e, s)).join("")}</div>
+        <p class="empty" id="resEmpty" hidden>${t("res.empty")}</p>
+        <div class="ai-box" id="aiBox" hidden>
+          <div class="ai-kew">${kew()}</div>
+          <div><h3>${t("ai.title")}</h3><p>${t("ai.lead")}</p>
+          <button type="button" class="btn primary" id="aiBtn">${t("ai.ask")}</button>
+          <p class="ai-status" id="aiStatus" aria-live="polite"></p></div>
+        </div>
+      </section>
+    </div>
+  </section>
+  <section class="how">
     <div class="wrap">
-      <div class="photo-row">
-        <label class="btn photo-btn">${camIcon()}<span>${t("home.photo")}</span><input id="photoIn" type="file" accept="image/*" capture="environment" hidden></label>
-        <p class="hint">${t("home.photo.hint")}</p>
-      </div>
-      <div id="photoPanel" aria-live="polite">${photoPanel()}</div>
-      ${groups.map((g) => `<h2 class="group-h">${t("group." + g)}</h2><div class="tiles">${ITEMS.filter((i) => i.group === g).map(tile).join("")}</div>`).join("")}
-      <div class="picker-foot"><p class="hint">${t("home.basics")}</p><button type="button" class="link-btn" id="clearAll">${t("home.clear")}</button></div>
+      <h2 data-reveal>${t("how.title")}</h2>
+      <ol class="how-list">${[["floating-egg", 1], ["balloon-gas", 3], ["cabbage-colours", 6]].map(([id, k], i) => `<li data-reveal="${i}"><div class="how-art">${scene(libById[id].steps[k].s)}</div><h3><span class="how-n">${num(i + 1)}</span>${t(`how.${i + 1}.t`)}</h3><p>${t(`how.${i + 1}`)}</p></li>`).join("")}</ol>
     </div>
   </section>
-  <section class="results" id="results"><div class="wrap" id="resultsIn"></div></section>
-  <section class="library" id="library"><div class="wrap" id="libIn">${libraryHTML(false)}</div></section>
-  <div class="dock" id="dock" hidden><a class="btn primary" href="#results" id="dockBtn"></a></div>`;
+  <section class="band"><div class="wrap band-in" data-reveal><div><h2>${t("band.title")}</h2><p>${t("band.text")}</p></div><a class="btn big" href="#/teachers">${t("band.btn")}<span class="arr-next" aria-hidden="true"></span></a></div></section>
+  <div class="dock" id="dock" hidden><button type="button" class="btn primary" id="dockBtn"></button></div>`;
   return { html, title: t("home.title"), bind: bindHome };
+}
+function stageHTML(i) {
+  const [id, k] = FEATURED[i % FEATURED.length], e = libById[id];
+  return `<span class="stage-art">${scene(e.steps[k].s, { label: X(e, "title", e.title) })}</span><span class="stage-cap"><span class="live-dot" aria-hidden="true"></span>${esc(t("home.now", { t: X(e, "title", e.title) }))}</span>`;
 }
 function camIcon() { return `<svg viewBox="0 0 24 24" class="i" aria-hidden="true"><path d="M4 8h3l2-3h6l2 3h3v11H4z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><circle cx="12" cy="13" r="3.5" fill="none" stroke="currentColor" stroke-width="2"/></svg>`; }
 
 function bindHome() {
-  renderResults();
-  bindLibrary($("#libIn"), false);
-  $$(".grade-row [data-grade]").forEach((b) => b.addEventListener("click", () => {
-    state.grade = +b.dataset.grade; save("taqiga_grade", state.grade);
-    $$(".grade-row [data-grade]").forEach((x) => x.setAttribute("aria-checked", x === b));
-    renderResults();
-  }));
+  const g = motion();
+  zanaLife();
+  reveal();
+  updateLab(false);
+  playOnHover($("#xgrid"));
+  // hero entrance
+  if (g) {
+    g.timeline({ defaults: { ease: "power3.out" } })
+      .from(".hero h1", { y: 30, opacity: 0, duration: 0.7 })
+      .fromTo(".squiggle path", { drawSVG: "0%" }, { drawSVG: "100%", duration: 0.8, ease: "power2.inOut" }, "-=0.3")
+      .from(".hero .lead, .hero-actions, .facts li", { y: 18, opacity: 0, duration: 0.5, stagger: 0.08 }, "-=0.6")
+      .from(".stage", { rotation: -4, y: 30, opacity: 0, duration: 0.7 }, 0.15)
+      .from(".hero-zana", { scale: 0.4, opacity: 0, transformOrigin: "50% 100%", duration: 0.7, ease: "back.out(2.2)" }, 0.5)
+      .from(".hero-zana .bubble", { scale: 0, opacity: 0, transformOrigin: "50% 100%", duration: 0.4, ease: "back.out(3)" }, 0.95);
+  }
+  // featured experiment on the stage changes every 6 s
+  let si = 0;
+  const iv = setInterval(() => {
+    const st = $("#stage"); if (!st) return;
+    si++; const [id] = FEATURED[si % FEATURED.length];
+    const swap = () => { st.innerHTML = stageHTML(si); st.href = `#/x/${id}`; };
+    if (g) g.to(st, { opacity: 0, y: 8, duration: 0.25, onComplete: () => { swap(); g.to(st, { opacity: 1, y: 0, duration: 0.35 }); } });
+    else swap();
+  }, 6000);
+  cleanup.push(() => clearInterval(iv));
+
+  $("#pickBtn").addEventListener("click", () => { $("#lab").scrollIntoView({ behavior: RM() ? "auto" : "smooth" }); setTimeout(() => $(".tile")?.focus({ preventScroll: true }), 500); });
   $$(".tile").forEach((b) => b.addEventListener("click", () => toggleItem(b.dataset.item)));
-  $("#clearAll").addEventListener("click", () => { state.have.clear(); state.seen.clear(); saveHave(); $$(".tile").forEach((b) => { b.setAttribute("aria-pressed", "false"); b.classList.remove("seen"); }); renderResults(); });
-  $("#photoIn").addEventListener("change", (ev) => { const f = ev.target.files?.[0]; if (f) onPhoto(f); ev.target.value = ""; });
-  $("#dockBtn").addEventListener("click", (ev) => { ev.preventDefault(); $("#results").scrollIntoView({ behavior: "smooth" }); });
-  const io = new IntersectionObserver(([en]) => { state.resultsVisible = en.isIntersecting; updateDock(); }, { threshold: 0.05 });
-  io.observe($("#results"));
+  $("#clearAll").addEventListener("click", () => { state.have.clear(); state.seen.clear(); saveHave(); $$(".tile").forEach((b) => { b.setAttribute("aria-pressed", "false"); b.classList.remove("seen"); }); updateLab(); });
+  $$(".photoIn").forEach((inp) => inp.addEventListener("change", (ev) => {
+    const f = ev.target.files?.[0]; ev.target.value = "";
+    if (!f) return;
+    if (inp.closest(".hero")) $("#lab").scrollIntoView({ behavior: RM() ? "auto" : "smooth" });
+    onPhoto(f);
+  }));
+  $("#find").addEventListener("input", (ev) => {
+    const q = ev.target.value.trim().toLowerCase();
+    $$(".tile").forEach((b) => { b.hidden = !!q && !b.dataset.name.includes(q); });
+    $$(".tgroup").forEach((gr) => { gr.hidden = !$$(".tile", gr).some((b) => !b.hidden); });
+    $("#nofind").hidden = !q || $$(".tile").some((b) => !b.hidden);
+  });
+  $$("#resFilters .chip").forEach((b) => b.addEventListener("click", () => {
+    state.filter = b.dataset.f;
+    $$("#resFilters .chip").forEach((x) => x.setAttribute("aria-pressed", x === b));
+    updateLab();
+  }));
+  $("#aiBtn").addEventListener("click", askKew);
+  $("#dockBtn").addEventListener("click", () => $("#board").scrollIntoView({ behavior: RM() ? "auto" : "smooth" }));
+  const io = new IntersectionObserver(([en]) => { state.boardVisible = en.isIntersecting; updateDock(); }, { threshold: 0.02 });
+  io.observe($("#board")); cleanup.push(() => io.disconnect());
 }
 function toggleItem(id) {
   state.have.has(id) ? state.have.delete(id) : state.have.add(id);
   state.seen.delete(id);
   saveHave();
   const b = $(`.tile[data-item="${id}"]`);
-  if (b) { b.setAttribute("aria-pressed", state.have.has(id)); b.classList.remove("seen"); }
-  renderResults();
+  if (b) {
+    b.setAttribute("aria-pressed", state.have.has(id)); b.classList.remove("seen");
+    motion()?.fromTo(b, { scale: 0.88 }, { scale: 1, duration: 0.4, ease: "back.out(3)", clearProps: "transform" });
+  }
+  updateLab();
+}
+
+// Re-rank the experiment cards in place. Flip animates every card from its
+// old spot to its new one, so kids can see their taps change the list.
+function updateLab(animate = true) {
+  const grid = $("#xgrid"); if (!grid) return;
+  const g = animate ? motion() : null, F = window.Flip;
+  const cards = $$(".xcard", grid);
+  const flip = g && F ? F.getState(cards) : null;
+  const byId = Object.fromEntries(cards.map((c) => [c.dataset.id, c]));
+  const list_ = ranked(), n = { ready: 0, almost: 0 }, fresh = [];
+  for (const s of list_) {
+    const el = byId[s.e.id]; if (!el) continue;
+    const was = el.dataset.st;
+    if (s.st in n) n[s.st]++;
+    if (animate && was !== s.st && s.st === "ready" && s.req.length) fresh.push(s.e);
+    el.className = `xcard st-${s.st}`; el.dataset.st = s.st;
+    $(".pill", el).textContent = pillText(s);
+    $$(".needs li", el).forEach((li) => { li.className = state.have.has(li.dataset.id) ? "have" : "miss"; });
+    el.hidden = state.have.size > 0 && state.filter !== "all" && s.st !== state.filter;
+    grid.appendChild(el);
+  }
+  if (flip) {
+    F.from(flip, {
+      duration: 0.6, ease: "power3.inOut", absolute: true, stagger: 0.015,
+      onEnter: (els) => g.fromTo(els, { opacity: 0, scale: 0.85 }, { opacity: 1, scale: 1, duration: 0.4 }),
+      onLeave: (els) => g.to(els, { opacity: 0, scale: 0.85, duration: 0.3 })
+    });
+    fresh.forEach((e) => g.fromTo(`.xcard[data-id="${e.id}"] .pill`, { scale: 0.3 }, { scale: 1, duration: 0.5, delay: 0.45, ease: "back.out(3)" }));
+  }
+  const has = state.have.size > 0;
+  $("#picked").textContent = has ? t("lab.picked", { n: state.have.size }) : "";
+  $("#resCount").textContent = has ? t("res.count", { r: n.ready, a: n.almost }) : t("res.start");
+  $("#resFilters").hidden = !has;
+  const cnt = { all: LIBRARY.length, ready: n.ready, almost: n.almost };
+  $$("#resFilters .chip").forEach((b) => { $("b", b).textContent = num(cnt[b.dataset.f]); });
+  $("#resEmpty").hidden = !cards.every((c) => c.hidden);
+  $("#aiBox").hidden = !has;
+  if (fresh.length) {
+    toast(esc(t("toast.ready", { t: X(fresh[0], "title", fresh[0].title) })), `#/x/${fresh[0].id}`);
+    zanaHop($(".hero-zana .zana")); zanaHop($(".ai-kew .zana"));
+  }
+  updateDock();
 }
 function updateDock() {
   const d = $("#dock"); if (!d) return;
-  const { ready, almost } = matches();
-  const n = ready.length + almost.length;
-  d.hidden = !state.have.size || state.resultsVisible || !n;
-  $("#dockBtn").textContent = `${t("home.show")} (${num(n)})`;
-}
-function renderResults() {
-  const box = $("#resultsIn"); if (!box) return;
-  updateDock();
-  if (!state.have.size) { box.innerHTML = `<h2>${t("results.title")}</h2><p class="empty">${t("results.empty")}</p>`; return; }
-  const { ready, almost } = matches();
-  let h = `<h2>${t("results.title")}</h2>`;
-  if (ready.length) h += `<h3 class="res-h">${t("results.ready")} <span class="n">${num(ready.length)}</span></h3><div class="grid">${ready.map(({ e }) => card(e)).join("")}</div>`;
-  if (almost.length) h += `<h3 class="res-h">${t("results.almost")} <span class="n">${num(almost.length)}</span></h3><div class="grid">${almost.map(({ e, missing }) => card(e, `<p class="card-need">${icon(missing[0], "ic-s")}${esc(t("results.need", { items: list(missing.map(itemName)) }))}</p>`)).join("")}</div>`;
-  if (!ready.length && !almost.length) h += `<p class="empty">${t("results.nomatch")}</p>`;
-  h += `<div class="ai-box">
-      <div class="ai-kew" aria-hidden="true">${kew()}</div>
-      <div><h3>${t("ai.title")}</h3><p>${t("ai.lead")}</p>
-      <button type="button" class="btn" id="aiBtn"${state.aiBusy ? " disabled" : ""}>${t("ai.ask")}</button>
-      <p class="ai-status" id="aiStatus" aria-live="polite">${esc(state.aiMsg)}</p></div></div>`;
-  box.innerHTML = h;
-  $("#aiBtn").addEventListener("click", askKew);
+  const ready = LIBRARY.filter((e) => statusOf(e).st === "ready").length;
+  const wasHidden = d.hidden, txt = ready ? t("dock.see", { n: ready }) : t("dock.none");
+  d.hidden = !state.have.size || state.boardVisible || innerWidth > 1060;
+  const btn = $("#dockBtn"), changed = btn.dataset.t !== txt;
+  btn.innerHTML = `<span class="dock-n">${num(ready)}</span>${esc(txt)}<span class="arr-down" aria-hidden="true"></span>`;
+  btn.dataset.t = txt;
+  if (!d.hidden && (changed || wasHidden)) motion()?.fromTo(btn, { y: wasHidden ? 60 : 0, scale: wasHidden ? 1 : 1.12 }, { y: 0, scale: 1, duration: 0.45, ease: "back.out(2.5)" });
 }
 
 /* ---- photo */
@@ -189,16 +345,17 @@ function photoPanel() {
   if (state.photoStatus === "looking") msg = `<p class="status working">${t("photo.looking")}</p>`;
   else if (state.photoStatus === "fail") msg = `<p class="status">${t("photo.fail")}</p>`;
   else if (r) {
-    msg = r.items.length ? `<p class="status">${t("photo.found", { n: r.items.length })}</p>` : `<p class="status">${t("photo.none")}</p>`;
+    msg = r.items.length ? `<p class="status">${t("photo.found", { n: r.items.length })}</p><ul class="found">${r.items.map((id) => `<li>${icon(id, "ic-s")}${esc(itemName(id))}</li>`).join("")}</ul>` : `<p class="status">${t("photo.none")}</p>`;
     if (r.danger?.length) msg += `<div class="danger"><h3>${t("photo.danger")}</h3><ul>${r.danger.map((id) => `<li><strong>${esc(tr(`danger.${id}`, dangerById[id]?.en))}</strong> ${esc(tr(`danger.${id}.why`, dangerById[id]?.why))}</li>`).join("")}</ul></div>`;
     if (r.other?.length) msg += `<p class="hint">${esc(t("photo.other", { items: list(r.other) }))}</p>`;
   }
-  return `<div class="photo-panel"><img src="${state.photo}" alt=""><div>${msg}<button type="button" class="link-btn" id="photoX">${t("photo.remove")}</button></div></div>`;
+  return `<div class="photo-panel${state.photoStatus === "looking" ? " scanning" : ""}"><div class="shot"><img src="${state.photo}" alt=""><span class="scan" aria-hidden="true"></span></div><div class="photo-msg">${msg}<button type="button" class="link-btn" id="photoX">${t("photo.remove")}</button></div></div>`;
 }
 function refreshPhoto() {
   const p = $("#photoPanel"); if (!p) return;
   p.innerHTML = photoPanel();
   $("#photoX")?.addEventListener("click", () => { state.photo = null; state.photoResult = null; state.photoStatus = "idle"; refreshPhoto(); });
+  motion()?.from($$(".found li", p), { scale: 0.5, opacity: 0, duration: 0.4, stagger: 0.08, ease: "back.out(2.5)" });
 }
 async function onPhoto(file) {
   try { state.photo = await shrink(file, 1024, 0.8); } catch { return; }
@@ -211,7 +368,9 @@ async function onPhoto(file) {
     saveHave();
     $$(".tile").forEach((b) => { b.setAttribute("aria-pressed", state.have.has(b.dataset.item)); b.classList.toggle("seen", state.seen.has(b.dataset.item)); });
     state.photoStatus = "done";
-    renderResults();
+    refreshPhoto();
+    updateLab();
+    return;
   } catch { state.photoStatus = "fail"; }
   refreshPhoto();
 }
@@ -239,12 +398,16 @@ async function post(url, body, ms) {
 }
 
 /* ---- AI idea */
+function aiUI() {
+  const b = $("#aiBtn"), s = $("#aiStatus"); if (!b) return;
+  b.disabled = state.aiBusy; s.textContent = state.aiMsg; s.classList.toggle("working", state.aiBusy);
+  $("#aiBox")?.classList.toggle("thinking", state.aiBusy);
+}
 async function askKew() {
   if (state.aiBusy) return;
-  state.aiBusy = true; state.aiMsg = t("ai.asking"); renderResults();
-  $("#aiStatus")?.classList.add("working");
+  state.aiBusy = true; state.aiMsg = t("ai.asking"); aiUI();
   try {
-    const r = await post("/api/idea", { items: [...state.have], other: state.photoResult?.other || [], grade: state.grade, lang: getLang() }, 58000);
+    const r = await post("/api/idea", { items: [...state.have], other: state.photoResult?.other || [], lang: getLang() }, 58000);
     const e = r.exp;
     if (!e?.id || !Array.isArray(e.steps) || !e.steps.length) throw new Error("bad");
     e.ai = true;
@@ -256,7 +419,7 @@ async function askKew() {
   } catch (err) {
     state.aiBusy = false;
     state.aiMsg = t(err.code === "unsafe" ? "ai.unsafe" : "ai.fail");
-    renderResults();
+    aiUI();
   }
 }
 
@@ -274,7 +437,7 @@ function viewExp(e) {
           <p class="eyebrow">${esc(topicName(e.topic))}</p>
           <h1 id="main-h">${esc(X(e, "title", e.title))}</h1>
           <p class="hook">${esc(X(e, "hook", e.hook))}</p>
-          <p class="meta">${metaLine(e)}</p>
+          <p class="meta">${metaLine(e, true)}</p>
           ${needsAdult(e) ? `<p class="adult">${adultIcon()}${t("exp.adult")}</p>` : ""}
           <div class="actions"><a class="btn primary go" href="#/x/${esc(e.id)}/1">${t("exp.start")}</a><button type="button" class="btn" id="printBtn">${t("exp.print")}</button></div>
         </div>
@@ -352,6 +515,14 @@ function viewStep(e, n) {
   return {
     html, title: `${t("step.of", { n, m })} · ${X(e, "title", e.title)}`, guide: true,
     bind() {
+      const g = motion();
+      if (g) {
+        const fwd = n >= (lastStep[e.id] || 0) ? 1 : -1, side = (isKu() ? -1 : 1) * fwd;
+        g.from(".guide-art", { x: 60 * side, opacity: 0, duration: 0.45, ease: "power3.out" });
+        g.from(".guide-text > *", { y: 16, opacity: 0, duration: 0.4, stagger: 0.06, delay: 0.1 });
+        if (fwd > 0) g.from(`.segs span:nth-child(${n})`, { scaleX: 0, transformOrigin: isKu() ? "100% 50%" : "0% 50%", duration: 0.5, ease: "power2.out" });
+      }
+      lastStep[e.id] = n;
       const onKey = (ev) => {
         const fwd = isKu() ? "ArrowLeft" : "ArrowRight", back = isKu() ? "ArrowRight" : "ArrowLeft";
         if (ev.key === fwd) location.hash = next; else if (ev.key === back) location.hash = prev; else if (ev.key === "Escape") location.hash = `#/x/${e.id}`;
@@ -382,7 +553,7 @@ function stepItems(e, s) {
 /* ---- result */
 function viewDone(e) {
   const g = state.guesses[e.id];
-  const lv = level(state.grade);
+  const lv = "simple";
   const doneCount = state.done.length;
   const html = `
   <article class="result">
@@ -525,6 +696,7 @@ function renderShell(guide) {
 }
 
 let cleanup = [];
+const lastStep = {};
 let lastPath = "";
 async function route(keepScroll) {
   cleanup.forEach((f) => f()); cleanup = [];
@@ -544,9 +716,13 @@ async function route(keepScroll) {
     else if (p[2] === "done") v = viewDone(e);
     else v = viewStep(e, parseInt(p[2], 10));
   } else v = viewNotFound();
+  const g = motion();
+  if (window.gsap) window.gsap.killTweensOf($$("#app *"));
   renderShell(v.guide);
   $("#app").innerHTML = v.html;
   v.bind?.();
+  zanaLife($("#app"));
+  if (g && p[0] !== undefined && !v.guide) g.from("#app > *", { opacity: 0, y: 14, duration: 0.4, ease: "power2.out", stagger: 0.05, clearProps: "all" });
   if (state.photo && $("#photoPanel")) refreshPhoto();
   document.title = `${v.title} · ${t("brand")}`;
   if (!keepScroll && path !== lastPath) {

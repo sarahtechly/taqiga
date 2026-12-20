@@ -472,15 +472,26 @@ export function logoMark(cls = "logo-mark") {
 }
 
 // Kew the partridge (Kurdistan's national bird), simple hand-drawn version
+// Zana the partridge (kew). Parts are grouped so app.js can animate them:
+// .z-head (bobs), .z-eye (blinks), .z-body (breathes), .z-wing (flaps).
 export function kew(cls = "kew") {
-  return `<svg class="${cls}" viewBox="0 0 120 120" aria-hidden="true">
-    <path d="M30 96c-14-6-18-30-6-46 10-14 30-20 46-14 16 6 26 24 22 42-4 16-20 26-38 26-8 0-16-3-24-8z" fill="#D8C7A8" ${KS(3)}/>
-    <path d="M40 70c6 10 18 14 30 10" fill="none" ${KS(2.4)}/><path d="M44 80l4 4M54 84l3 4M64 84l2 4" ${KS(2.2)}/>
-    <path d="M70 36c2-14 14-22 26-16 8 4 10 14 6 22l-10 4z" fill="#D8C7A8" ${KS(3)}/>
-    <path d="M84 30c4 0 7 3 7 6" fill="none" ${KS(2.2)}/>
-    <circle cx="88" cy="32" r="7" fill="#FFFDF8" ${KS(2.4)}/><circle cx="89" cy="32" r="2.6" fill="${INK}"/>
-    <path d="M100 38l12 4-12 4z" fill="#E8553A" ${KS(2.4)}/>
-    <path d="M76 44c8 4 18 4 26 0" fill="none" stroke="#1B1B1F" stroke-width="5" stroke-linecap="round"/>
-    <path d="M44 104l-2 10M58 106v10" ${KS(3)}/><path d="M18 60c-8-2-12 4-10 10" fill="none" ${KS(2.4)}/>
+  const S = (w) => `stroke="${INK}" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round"`;
+  return `<svg class="${cls} zana" viewBox="0 0 120 124" aria-hidden="true">
+    <g class="z-legs"><path d="M50 100l-3 14M47 114h-6M47 114l4 3M64 101l1 14M65 115h-6M65 115l5 3" fill="none" stroke="#C8402A" stroke-width="3" stroke-linecap="round"/></g>
+    <g class="z-body">
+      <path d="M26 72l-16-9 3 17z" fill="#A99577" ${S(2.6)}/>
+      <path d="M22 78c0-21 17-35 39-35 11 0 19 3 25 9 7 6 11 14 11 24 0 18-17 29-39 29-21 0-36-9-36-27z" fill="#CDB99A" ${S(3)}/>
+      <path d="M46 92l7-9M57 95l7-9M68 94l7-9" fill="none" stroke="#7A3E22" stroke-width="3.2" stroke-linecap="round"/>
+      <g class="z-wing"><path d="M34 72c9-11 27-13 37-4-5 13-23 17-37 4z" fill="#B7A382" ${S(2.6)}/><path d="M44 72c6 2 12 2 18 0" fill="none" ${S(2)}/></g>
+    </g>
+    <g class="z-head">
+      <path d="M68 40c0-12 8-21 19-21s18 9 18 20c0 10-7 17-17 17-11 0-20-6-20-16z" fill="#C9C5BC" ${S(3)}/>
+      <path d="M74 46c5 7 15 9 23 3-2-5-6-7-10-7z" fill="#FFFDF8"/>
+      <path d="M71 41c5 12 20 15 30 5" fill="none" stroke="${INK}" stroke-width="4" stroke-linecap="round"/>
+      <path d="M80 30l20 2" fill="none" stroke="${INK}" stroke-width="3.4" stroke-linecap="round"/>
+      <g class="z-eye"><circle cx="90" cy="31" r="6" fill="#FFFDF8" stroke="#C8402A" stroke-width="2.6"/><circle cx="91" cy="31" r="2.7" fill="${INK}"/><circle cx="92" cy="30" r=".9" fill="#fff"/></g>
+      <path d="M103 33l11 4-11 5z" fill="#E8553A" ${S(2.4)}/>
+      <path d="M83 19c1-5 5-8 10-7" fill="none" ${S(2.4)}/>
+    </g>
   </svg>`;
 }

@@ -12,12 +12,12 @@ Around 80% of schools in the Kurdistan Region lack labs and basic facilities. In
 
 ## How it works
 
-1. **Pick what you have.** Tap items such as salt, vinegar, a balloon or a bottle, or take a photo. Zana, our partridge guide, ticks what he sees.
+1. **Pick what you have.** Tap items such as salt, vinegar, a balloon or a bottle, or take a photo. the site ticks what it sees.
 2. **See what you can do.** A library of 13 hand-written, safety-checked experiments sits right beside the items and re-sorts itself on every tap: "ready now" first, then "need one more thing". Each card shows which of its items you already have.
 3. **Do it step by step.** One action per screen, with a big animated drawing of exactly what to do. Kids make a guess first, then find out what happened and why, at three levels (simple, more, advanced).
 4. **Teachers** can print a worksheet for any experiment (name, prediction, steps, a box to draw what you saw).
 
-If nothing in the library fits, Zana can **invent a new experiment** with AI. It is clearly labelled as AI and passes a server-side safety filter.
+If nothing in the library fits, the site can **invent a new experiment** with AI. It is clearly labelled as AI and passes a server-side safety filter.
 
 ## Where AI is used (and where it is not)
 

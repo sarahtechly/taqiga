@@ -15,7 +15,7 @@ const state = {
   have: new Set(load("taqiga_have", [])),
   seen: new Set(),
   photo: null, photoStatus: "idle", photoResult: null,
-  topic: "all", filter: "all",
+  topic: "all",
   guesses: load("taqiga_guesses", {}),
   done: load("taqiga_done", []),
   ai: (() => { try { return JSON.parse(sessionStorage.getItem("taqiga_ai")) || {}; } catch { return {}; } })(),
@@ -173,35 +173,30 @@ function viewHome() {
       </div>
     </div>
   </section>
-  <section class="lab" id="lab">
-    <div class="wrap lab-in">
-      <aside class="pantry" aria-labelledby="lab-h">
-        <div class="pantry-head"><h2 id="lab-h">${t("lab.title")}</h2><span class="picked" id="picked"></span></div>
-        <p class="hint">${t("lab.lead")}</p>
-        <div class="pantry-tools">
-          <label class="btn photo-btn">${camIcon()}<span>${t("home.photo")}</span><input class="photoIn" type="file" accept="image/*" capture="environment" hidden></label>
-          <input type="search" id="find" class="find" placeholder="${esc(t("lab.find"))}" aria-label="${esc(t("lab.find"))}" autocomplete="off">
-        </div>
-        <div id="photoPanel" aria-live="polite">${photoPanel()}</div>
-        ${["kitchen", "house"].map((g) => `<div class="tgroup"><h3 class="group-h">${t("group." + g)}</h3><div class="tiles">${ITEMS.filter((i) => i.group === g).map(tile).join("")}</div></div>`).join("")}
-        <p class="hint" id="nofind" hidden>${t("lab.nofind")}</p>
-        <div class="pantry-foot"><button type="button" class="link-btn" id="clearAll">${t("home.clear")}</button></div>
-      </aside>
-      <section class="board" id="board" aria-labelledby="res-h">
-        <div class="board-head">
-          <h2 id="res-h">${t("res.title")}</h2>
-          <p class="res-count" id="resCount" aria-live="polite"></p>
-          <div class="chips" id="resFilters" role="group">${["all", "ready", "almost"].map((k) => `<button type="button" class="chip" data-f="${k}" aria-pressed="${state.filter === k}">${t("res.f." + k)} <b></b></button>`).join("")}</div>
-        </div>
-        <div class="grid xgrid" id="xgrid">${ranked().map((s) => card(s.e, s)).join("")}</div>
-        <p class="empty" id="resEmpty" hidden>${t("res.empty")}</p>
-        <div class="ai-box" id="aiBox" hidden>
-          <div class="ai-kew">${kew()}</div>
-          <div><h3>${t("ai.title")}</h3><p>${t("ai.lead")}</p>
-          <button type="button" class="btn primary" id="aiBtn">${t("ai.ask")}</button>
-          <p class="ai-status" id="aiStatus" aria-live="polite"></p></div>
-        </div>
-      </section>
+  <section class="lab" id="lab" aria-labelledby="lab-h">
+    <div class="wrap">
+      <div class="step-head"><span class="step-n" aria-hidden="true">${num(1)}</span><div><h2 id="lab-h">${t("lab.title")}</h2><p class="hint">${t("lab.lead")}</p></div></div>
+      <div class="pantry-tools">
+        <label class="btn photo-btn">${camIcon()}<span>${t("home.photo")}</span><input class="photoIn" type="file" accept="image/*" capture="environment" hidden></label>
+        <input type="search" id="find" class="find" placeholder="${esc(t("lab.find"))}" aria-label="${esc(t("lab.find"))}" autocomplete="off">
+        <span class="picked" id="picked"></span>
+        <button type="button" class="link-btn" id="clearAll" hidden>${t("home.clear")}</button>
+      </div>
+      <div id="photoPanel" aria-live="polite">${photoPanel()}</div>
+      ${["kitchen", "house"].map((g) => `<div class="tgroup"><h3 class="group-h">${t("group." + g)}</h3><div class="tiles">${ITEMS.filter((i) => i.group === g).map(tile).join("")}</div></div>`).join("")}
+      <p class="hint" id="nofind" hidden>${t("lab.nofind")}</p>
+    </div>
+  </section>
+  <section class="board" id="board" aria-labelledby="res-h">
+    <div class="wrap">
+      <div class="step-head"><span class="step-n" aria-hidden="true">${num(2)}</span><div><h2 id="res-h">${t("res.title")}</h2><p class="hint" id="resCount" aria-live="polite"></p></div></div>
+      ${["ready", "almost", "other", "all"].map((k) => `<div class="grp" data-g="${k}"${k === "all" ? "" : " hidden"}><h3 class="grp-h">${t("grp." + k)} <b class="n"></b></h3><div class="grid xgrid">${k === "all" ? ranked().map((s) => card(s.e, s)).join("") : ""}</div></div>`).join("")}
+      <div class="ai-box" id="aiBox" hidden>
+        <div class="ai-kew">${kew()}</div>
+        <div><h3>${t("ai.title")}</h3><p>${t("ai.lead")}</p>
+        <button type="button" class="btn primary" id="aiBtn">${t("ai.ask")}</button>
+        <p class="ai-status" id="aiStatus" aria-live="polite"></p></div>
+      </div>
     </div>
   </section>
   <section class="how">
@@ -225,7 +220,7 @@ function bindHome() {
   zanaLife();
   reveal();
   updateLab(false);
-  playOnHover($("#xgrid"));
+  playOnHover($("#board"));
   // hero entrance
   if (g) {
     g.timeline({ defaults: { ease: "power3.out" } })
@@ -262,11 +257,6 @@ function bindHome() {
     $$(".tgroup").forEach((gr) => { gr.hidden = !$$(".tile", gr).some((b) => !b.hidden); });
     $("#nofind").hidden = !q || $$(".tile").some((b) => !b.hidden);
   });
-  $$("#resFilters .chip").forEach((b) => b.addEventListener("click", () => {
-    state.filter = b.dataset.f;
-    $$("#resFilters .chip").forEach((x) => x.setAttribute("aria-pressed", x === b));
-    updateLab();
-  }));
   $("#aiBtn").addEventListener("click", askKew);
   $("#dockBtn").addEventListener("click", () => $("#board").scrollIntoView({ behavior: RM() ? "auto" : "smooth" }));
   const io = new IntersectionObserver(([en]) => { state.boardVisible = en.isIntersecting; updateDock(); }, { threshold: 0.02 });
@@ -279,7 +269,6 @@ function toggleItem(id) {
   const b = $(`.tile[data-item="${id}"]`);
   if (b) {
     b.setAttribute("aria-pressed", state.have.has(id)); b.classList.remove("seen");
-    motion()?.fromTo(b, { scale: 0.88 }, { scale: 1, duration: 0.4, ease: "back.out(3)", clearProps: "transform" });
   }
   updateLab();
 }
@@ -287,13 +276,14 @@ function toggleItem(id) {
 // Re-rank the experiment cards in place. Flip animates every card from its
 // old spot to its new one, so kids can see their taps change the list.
 function updateLab(animate = true) {
-  const grid = $("#xgrid"); if (!grid) return;
+  const board = $("#board"); if (!board) return;
   const g = animate ? motion() : null, F = window.Flip;
-  const cards = $$(".xcard", grid);
-  const flip = g && F ? F.getState(cards) : null;
+  const cards = $$(".xcard", board), groups = $$(".grp", board);
+  const flip = g && F ? F.getState([...cards, ...$$(".grp-h", board)]) : null;
   const byId = Object.fromEntries(cards.map((c) => [c.dataset.id, c]));
-  const list_ = ranked(), n = { ready: 0, almost: 0 }, fresh = [];
-  for (const s of list_) {
+  const has = state.have.size > 0, n = { ready: 0, almost: 0 }, fresh = [];
+  const target = Object.fromEntries(groups.map((gr) => [gr.dataset.g, $(".xgrid", gr)]));
+  for (const s of ranked()) {
     const el = byId[s.e.id]; if (!el) continue;
     const was = el.dataset.st;
     if (s.st in n) n[s.st]++;
@@ -301,28 +291,23 @@ function updateLab(animate = true) {
     el.className = `xcard st-${s.st}`; el.dataset.st = s.st;
     $(".pill", el).textContent = pillText(s);
     $$(".needs li", el).forEach((li) => { li.className = state.have.has(li.dataset.id) ? "have" : "miss"; });
-    el.hidden = state.have.size > 0 && state.filter !== "all" && s.st !== state.filter;
-    grid.appendChild(el);
+    target[!has ? "all" : s.st === "ready" || s.st === "almost" ? s.st : "other"].appendChild(el);
   }
+  groups.forEach((gr) => { const k = $$(".xcard", gr).length; gr.hidden = !k; $(".n", gr).textContent = num(k); });
   if (flip) {
     F.from(flip, {
-      duration: 0.6, ease: "power3.inOut", absolute: true, stagger: 0.015,
-      onEnter: (els) => g.fromTo(els, { opacity: 0, scale: 0.85 }, { opacity: 1, scale: 1, duration: 0.4 }),
-      onLeave: (els) => g.to(els, { opacity: 0, scale: 0.85, duration: 0.3 })
+      duration: 0.5, ease: "power2.inOut", prune: true,
+      onEnter: (els) => g.fromTo(els, { opacity: 0 }, { opacity: 1, duration: 0.3 })
     });
-    fresh.forEach((e) => g.fromTo(`.xcard[data-id="${e.id}"] .pill`, { scale: 0.3 }, { scale: 1, duration: 0.5, delay: 0.45, ease: "back.out(3)" }));
+    fresh.forEach((e) => g.fromTo(`.xcard[data-id="${e.id}"] .pill`, { scale: 0.3 }, { scale: 1, duration: 0.45, delay: 0.4, ease: "back.out(3)" }));
   }
-  const has = state.have.size > 0;
   $("#picked").textContent = has ? t("lab.picked", { n: state.have.size }) : "";
+  $("#clearAll").hidden = !has;
   $("#resCount").textContent = has ? t("res.count", { r: n.ready, a: n.almost }) : t("res.start");
-  $("#resFilters").hidden = !has;
-  const cnt = { all: LIBRARY.length, ready: n.ready, almost: n.almost };
-  $$("#resFilters .chip").forEach((b) => { $("b", b).textContent = num(cnt[b.dataset.f]); });
-  $("#resEmpty").hidden = !cards.every((c) => c.hidden);
   $("#aiBox").hidden = !has;
   if (fresh.length) {
     toast(esc(t("toast.ready", { t: X(fresh[0], "title", fresh[0].title) })), `#/x/${fresh[0].id}`);
-    zanaHop($(".hero-zana .zana")); zanaHop($(".ai-kew .zana"));
+    zanaHop($(".hero-zana .zana"));
   }
   updateDock();
 }
@@ -330,7 +315,7 @@ function updateDock() {
   const d = $("#dock"); if (!d) return;
   const ready = LIBRARY.filter((e) => statusOf(e).st === "ready").length;
   const wasHidden = d.hidden, txt = ready ? t("dock.see", { n: ready }) : t("dock.none");
-  d.hidden = !state.have.size || state.boardVisible || innerWidth > 1060;
+  d.hidden = !state.have.size || state.boardVisible;
   const btn = $("#dockBtn"), changed = btn.dataset.t !== txt;
   btn.innerHTML = `<span class="dock-n">${num(ready)}</span>${esc(txt)}<span class="arr-down" aria-hidden="true"></span>`;
   btn.dataset.t = txt;
@@ -722,7 +707,7 @@ async function route(keepScroll) {
   $("#app").innerHTML = v.html;
   v.bind?.();
   zanaLife($("#app"));
-  if (g && p[0] !== undefined && !v.guide) g.from("#app > *", { opacity: 0, y: 14, duration: 0.4, ease: "power2.out", stagger: 0.05, clearProps: "all" });
+  if (g && p[0] !== undefined && !v.guide) g.fromTo("#app", { opacity: 0 }, { opacity: 1, duration: 0.25, ease: "none", clearProps: "opacity" });
   if (state.photo && $("#photoPanel")) refreshPhoto();
   document.title = `${v.title} · ${t("brand")}`;
   if (!keepScroll && path !== lastPath) {

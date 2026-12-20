@@ -1,0 +1,12 @@
+{
+  "name": "taqiga",
+  "version": "2.0.0",
+  "private": true,
+  "description": "Taqiga: safe, step-by-step science experiments with things kids already have at home. English and Sorani Kurdish.",
+  "type": "module",
+  "scripts": {
+    "dev": "npx serve . -l 5179",
+    "translate": "node scripts/translate.mjs"
+  },
+  "engines": { "node": ">=20" }
+}
